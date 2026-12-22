@@ -13,10 +13,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Installer Playwright et Chromium
+      - name: Vérifier les filtres et la concurrence
+        run: |
+          python3 tools/test-selection.py
+          node tools/test-concurrence.js
+      - name: Installer Playwright
+        id: playwright
         run: |
           pip install playwright
-          python -m playwright install --with-deps chromium
+          echo "version=$(python -c 'from importlib.metadata import version; print(version("playwright"))')" >> "$GITHUB_OUTPUT"
+      - name: Mettre en cache les navigateurs Playwright
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ steps.playwright.outputs.version }}
+      - name: Installer Chromium et ses dépendances système
+        run: python -m playwright install --with-deps chromium
       - name: Valider le contenu
         run: python3 tools/valider-contenu.py
       - name: Tester chaque exercice (solutions et erreurs typiques)

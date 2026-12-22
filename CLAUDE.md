@@ -105,7 +105,9 @@ python3 tools/valider-contenu.py --fiches   # + la liste des fiches par unité (
 python3 tools/apercu-mascottes.py --catalogue   # docs/mascottes.png ; avec un JSON de propositions : l'aperçu à montrer à l'élève
 ```
 
-GitHub Actions (`.github/workflows/tests.yml`) lance les trois tests à chaque push.
+Pendant les corrections, `tester-exercices.py --unite uNN --question ID` cible une question (id exact) ; `--modifies [REF]` cible les unités modifiées depuis REF (HEAD par défaut), ou lance le test complet si le moteur ou les ressources communes ont changé. Toujours lancer la validation globale, puis retester toute l'unité avant de la terminer. `--jobs 1` désactive la concurrence JavaScript (4 par défaut) ; PHP et DOM restent séquentiels. Le parcours utilise le mode mouvement réduit ; `--animations` conserve l'animation. Les deux scripts affichent leur durée.
+
+GitHub Actions (`.github/workflows/tests.yml`) lance les trois tests complets à chaque push, ainsi que les régressions des filtres et de la concurrence.
 
 ## Design
 

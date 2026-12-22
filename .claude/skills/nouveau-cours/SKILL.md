@@ -16,7 +16,7 @@ Créer un cours coûte cher surtout parce que le contexte grossit : supports ent
 - Lis chaque support **une fois**, pour le recopier dans `docs/cours/` ; ensuite, ne relis que les fichiers d'une unité, au moment de l'écrire.
 - Écris les unités dans des **contextes séparés** (étape 6), pas toutes dans cette conversation.
 - Pose toutes les questions **en une fois** (étape 2), pas au fil de l'eau.
-- Teste unité par unité (`--unite`), le parcours complet une seule fois à la fin ; ne colle pas des sorties de test entières, seulement les lignes en échec.
+- Teste unité par unité (`--unite`), ne rejoue que la question corrigée (`--unite uNN --question ID`) pendant l'itération, puis reteste toute l'unité. Le parcours complet une seule fois à la fin ; ne colle pas des sorties de test entières, seulement les lignes en échec.
 - Commite après chaque étape et chaque unité : si la session s'arrête, la suivante reprend là où on en était (`docs/programme.md` dit ce qui est fait).
 
 ## 1. Rassembler les supports
