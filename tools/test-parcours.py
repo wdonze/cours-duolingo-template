@@ -73,7 +73,19 @@ try:
                         reduced_motion="no-preference" if args.animations else "reduce")
         erreurs_js = []
         pg.on("pageerror", lambda e: erreurs_js.append(str(e)))
-        pg.on("console", lambda m: m.type == "error" and erreurs_js.append(m.text))
+        def noter_console(m):
+            if m.type != "error":
+                return
+            # Chromium récent : le focus simulé du harnais dans une iframe
+            # sandboxée peut être refusé faute de geste utilisateur. Ce message
+            # de politique navigateur n'est pas une exception JavaScript ;
+            # conserver la trace et toutes les autres erreurs, sans assouplir le bac à sable.
+            if m.text == "Permissions policy violation: focus-without-user-activation is not allowed in this document.":
+                print("⚠ Chromium :", m.text)
+                return
+            erreurs_js.append(m.text)
+
+        pg.on("console", noter_console)
         exemple(pg, args.exemple)
         pg.goto(URL + "?test")
         pg.wait_for_selector(".unit-head")
