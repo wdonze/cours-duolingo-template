@@ -12,6 +12,17 @@ const APP = {
   modules: [], couleurs: {}, textes: {},
 };
 let SAVE_KEY = "mon-cours-sauvegarde-v1";
+/* Mode dieu (?dieu dans l'adresse, ?dieu=0 pour en sortir ; retenu pour l'onglet) : tout est ouvert, pour essayer
+   n'importe quel exercice sans avancer. Rien n'est enregistré : la vraie sauvegarde reste intacte. */
+const MODE_DIEU = (() => {
+  const p = new URLSearchParams(location.search);
+  const v = p.has("dieu") ? p.get("dieu") : p.has("god") ? p.get("god") : null;
+  try {
+    if (v !== null) { if (v === "0" || v === "non") sessionStorage.removeItem("mode-dieu"); else sessionStorage.setItem("mode-dieu", "1"); }
+    return sessionStorage.getItem("mode-dieu") === "1";
+  } catch(e) { return v !== null && v !== "0" && v !== "non"; }
+})();
+function quitterModeDieu(){ try { sessionStorage.removeItem("mode-dieu"); } catch(e) {} const u = new URL(location.href); u.searchParams.delete("dieu"); u.searchParams.delete("god"); location.href = u.toString(); }
 const aModule = m => APP.modules.includes(m);
 function appliquerApp(cfg = {}){
   Object.assign(APP, cfg, { mascotte: { ...APP.mascotte, ...(cfg.mascotte || {}) }, textes: { ...APP.textes, ...(cfg.textes || {}) } });
@@ -58,6 +69,7 @@ const I = {
   user:`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>`,
   terminal:`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/></svg>`,
   x:`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>`,
+  flag:`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>`,
   check:`<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M7 12.5l3.2 3.2L17 9" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   cross:`<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M8 8l8 8M16 8l-8 8" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>`,
   lesson:`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5C6 4 9 4 12 6c3-2 6-2 9-.5V19c-3-1.5-6-1.5-9 .5-3-2-6-2-9-.5z" fill="currentColor"/><path d="M12 6v13.5" stroke="rgba(0,0,0,.25)" stroke-width="1.6"/></svg>`,
@@ -234,7 +246,7 @@ function loadState(){
   try { const raw = localStorage.getItem(SAVE_KEY); if (raw) return normaliser(JSON.parse(raw)); } catch(e) {}
   return freshState();
 }
-function save(){ try { localStorage.setItem(SAVE_KEY, JSON.stringify(ST)); } catch(e) {} }
+function save(){ if (MODE_DIEU) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(ST)); } catch(e) {} }
 
 /* ---------------- progression ---------------- */
 function rankOf(xp){ const r = D.config.rangs; let cur = r[0], next = null; for (let i = 0; i < r.length; i++) { if (xp >= r[i].xp) { cur = r[i]; next = r[i+1] || null; } } return {cur, next}; }
@@ -279,7 +291,7 @@ function checkBadges(){
 /* une unité s'ouvre quand le quiz de la précédente est validé ; une fois ouverte, elle le reste (même si une unité est insérée avant) */
 function uniteOuverte(u){
   const i = D.unites.indexOf(u);
-  if (i <= 0 || ST.ouvertes[u.id]) return true;
+  if (i <= 0 || ST.ouvertes[u.id] || MODE_DIEU) return true;
   const prev = D.unites[i - 1];
   if (ST.quiz[prev.id]?.passed) { ST.ouvertes[u.id] = todayStr(); save(); return true; }
   return false;
@@ -518,9 +530,12 @@ function blocExecutable(code, opts = {}){
 /* ---------------- texte enrichi ---------------- */
 /* **gras**, `code`, [[fiche]] ou [[fiche|texte]] (lien vers une fiche de théorie), \n\n paragraphe, \n retour à la ligne, « - » en début de ligne : liste */
 function richInline(txt){
-  return esc(txt)
-    .replace(/`([^`]+)`/g, (m, c) => `<code>${c}</code>`)
+  // `code` mis de côté : ni gras ni italique à l'intérieur, mais **`code`** reste en gras
+  const codes = [];
+  return esc(txt).replace(/`([^`]+)`/g, (m, c) => "\u0000" + (codes.push(c) - 1) + "\u0000")
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^\p{L}\d*])\*(?=[\p{L}«(])([^*]+?)\*(?![\p{L}\d*])/gu, "$1<em>$2</em>")
+    .replace(/\u0000(\d+)\u0000/g, (m, k) => `<code>${codes[k]}</code>`)
     .replace(/\[\[([a-z][a-z0-9-]*)(?:\|([^\]]+))?\]\]/g, (m, id, t) => `<button type="button" class="fl" data-fiche="${id}">${t || (FICHES[id]?.titre ?? id)}</button>`);
 }
 function rich(txt){
@@ -545,6 +560,8 @@ function ficheHTML(f){
   const el = h(`<article class="fiche"><div class="eyebrow">Unité ${f.unite.numero} · ${esc(f.unite.titre)}</div><h2 style="font-size:26px;margin:4px 0 6px">${esc(f.titre)}</h2>${f.resume ? `<p class="resume">${richInline(f.resume)}</p>` : ""}</article>`);
   if (f.analogie) el.appendChild(h(`<div class="aside analogie">${I.egg.replace("<svg", '<svg style="color:var(--gold-deep)"')}<div><b class="t">Pour s'en souvenir</b><div class="rich">${rich(f.analogie)}</div></div></div>`));
   if (f.texte) el.appendChild(h(`<div class="rich" style="margin-top:14px">${rich(f.texte)}</div>`));
+  if (f.schema) el.appendChild(schemaAnime(f.schema));
+  if (f.widget) { const w = widgetHTML(f); if (w) el.appendChild(w); }
   for (const ex of f.exemples || []) {
     if (ex.titre) el.appendChild(h(`<h3>${richInline(ex.titre)}</h3>`));
     el.appendChild(aCode() && ex.executable !== false ? blocExecutable(lignes(ex.code), { dom: ex.dom, source: ex }) : h(`<div>${codeHTML(lignes(ex.code))}</div>`));

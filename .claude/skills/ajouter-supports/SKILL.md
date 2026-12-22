@@ -35,6 +35,6 @@ Un court tableau : nouveauté → ce que tu en fais (unité `uNN` « titre », b
 
 ## 5. Terminer
 
-1. `python3 tools/valider-contenu.py && python3 tools/tester-exercices.py && python3 tools/test-parcours.py`.
+1. Pendant les corrections : `python3 tools/valider-contenu.py && python3 tools/tester-exercices.py --modifies REF` (REF = commit avant les ajouts ; ou `--unite uNN --question ID` pour une question). Avant de publier, garde les tests complets : `python3 tools/valider-contenu.py && python3 tools/tester-exercices.py && python3 tools/test-parcours.py`.
 2. « Ce cours » dans `CLAUDE.md` (unités, état, date des supports), registre `docs/cours/index.md` (état : traité), `python3 tools/configurer.py --sans-icones` (README à jour).
 3. Commite, pousse, et dis à l'élève ce qui a été ajouté (quelles unités, quels boss) : sa progression est conservée, les nouvelles unités s'ouvrent dans l'ordre du parcours.

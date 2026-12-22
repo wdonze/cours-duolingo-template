@@ -24,7 +24,82 @@ TYPES = {
     "types-chaine": ["question", "depart", "maillons"], "selecteur": ["question", "dom", "attendu"],
     "trous": ["question", "code", "tests", "solution"], "corriger": ["question", "depart", "tests", "solution"],
     "ecrire": ["question", "tests", "solution"], "boss": ["titre", "enonce", "tests", "solution", "indices"],
+    # module interactif (js/interactif.js) : utilisables dans tout cours
+    "terminal": ["question", "objectifs", "solution"], "schema-pointer": ["question", "schema", "bonnes"],
+    "schema-completer": ["question", "schema"], "permissions": ["question", "attendu"], "binaire": ["question", "attendu"], "portes": ["question", "attendu"], "machine": ["question", "memoire", "attendu"],
 }
+WIDGETS = {"permissions", "binaire", "portes", "machine"}
+OBJECTIFS = {"cwd", "existe", "absent", "contenu", "mode", "proprio", "commande", "sortie", "env", "hote", "utilisateur", "processusAbsent", "service", "git", "nc"}
+
+def verifier_presentation(p, ou):
+    """Le rendu HTML reçoit uniquement des données structurées, jamais du HTML libre."""
+    def texte(v): return isinstance(v, str) and bool(v.strip())
+    def entier(v): return type(v) is int
+    if not isinstance(p, dict) or p.get("type") not in {"arbre", "sequence", "etats", "reseau", "flux"}:
+        E(f"{ou} : type de présentation inconnu"); return
+    t, ns, es = p["type"], p.get("elements"), p.get("etapes")
+    if not isinstance(ns, list) or not ns or not all(isinstance(n, dict) and texte(n.get("label")) for n in ns):
+        E(f"{ou} : présentation sans éléments valides"); return
+    if not isinstance(es, list) or not es or not all(isinstance(e, dict) and texte(e.get("texte")) for e in es):
+        E(f"{ou} : présentation sans étapes valides"); return
+    if t == "arbre":
+        ids = [n.get("id") for n in ns]
+        if not all(texte(x) for x in ids) or len(set(ids)) != len(ids) or not all(entier(n.get("niveau")) and 0 <= n["niveau"] <= 5 for n in ns):
+            E(f"{ou} : arbre, identifiants ou niveaux invalides"); return
+    if t == "flux" and not texte(p.get("commande")): E(f"{ou} : flux sans commande")
+    for e in es:
+        if t == "arbre":
+            ok = e.get("actif") in ids and texte(e.get("commande")) and texte(e.get("resultat"))
+        elif t == "sequence":
+            ok = all(entier(e.get(x)) and 0 <= e[x] < len(ns) for x in ("de", "a")) and texte(e.get("message"))
+        else:
+            vs, actifs = e.get("valeurs"), e.get("actifs")
+            ok = (isinstance(vs, list) and len(vs) == len(ns) and all(isinstance(v,str) or (t == "flux" and v is None) for v in vs)
+                  and isinstance(actifs,list) and all(entier(x) and 0 <= x < len(ns) for x in actifs))
+            if t == "etats": ok = ok and texte(e.get("commande"))
+            if t == "reseau":
+                ls = e.get("liens")
+                ok = ok and isinstance(ls,list) and len(ls) == len(ns)-1 and all(texte(x) for x in ls) and type(e.get("succes")) is bool and texte(e.get("resultat"))
+        if not ok: E(f"{ou} : étape de présentation {t} invalide")
+    if t == "reseau" and "interrupteurs" in p:
+        labels = p["interrupteurs"]
+        if not isinstance(labels,list) or not 1 <= len(labels) <= 4 or not all(texte(x) for x in labels):
+            E(f"{ou} : interrupteurs invalides"); return
+        combinaisons = []
+        for e in es:
+            r = e.get("reglages")
+            if not isinstance(r,list) or len(r) != len(labels) or not all(type(x) is bool for x in r):
+                E(f"{ou} : réglages réseau invalides"); return
+            combinaisons.append(tuple(r))
+        if len(combinaisons) != 2 ** len(labels) or len(set(combinaisons)) != len(combinaisons):
+            E(f"{ou} : chaque combinaison des interrupteurs doit avoir exactement une étape")
+
+
+def verifier_schema(sc, ou, etapes=True):
+    if not isinstance(sc, dict) or not sc.get("noeuds"): E(f"{ou} : schéma sans nœuds"); return
+    if "presentation" in sc: verifier_presentation(sc["presentation"], ou)
+    ids = set()
+    for n in sc["noeuds"]:
+        if not n.get("id"): E(f"{ou} : nœud de schéma sans id")
+        if n.get("id") in ids: E(f"{ou} : nœud de schéma en double {n['id']}")
+        ids.add(n.get("id"))
+        if "x" not in n or "y" not in n: E(f"{ou} : nœud {n.get('id')} sans position x, y")
+        W, H = sc.get("largeur", 640), sc.get("hauteur", 260)
+        if not (0 <= n.get("x", 0) <= W and 0 <= n.get("y", 0) <= H): E(f"{ou} : nœud {n.get('id')} hors du cadre {W}×{H}")
+    for l in sc.get("liens", []):
+        if l.get("de") not in ids or l.get("a") not in ids: E(f"{ou} : lien {l.get('de')}→{l.get('a')} vers un nœud inconnu")
+    for k, e in enumerate(sc.get("etapes", [])):
+        if not e.get("texte"): E(f"{ou} : étape {k+1} sans texte")
+        for c in ("de", "a"):
+            if e.get(c) and e[c] not in ids: E(f"{ou} : étape {k+1} : nœud inconnu {e[c]}")
+        for x in e.get("actifs", []) + [m for m in e.get("montre", []) + e.get("cache", []) if not str(m).startswith("zone:")]:
+            if x not in ids: E(f"{ou} : étape {k+1} : nœud inconnu {x}")
+    return ids
+
+def verifier_terminal(tm, ou):
+    for o in tm.get("objectifs", []):
+        if not o.get("texte"): E(f"{ou} : objectif sans texte")
+        if not (set(o) & OBJECTIFS): E(f"{ou} : objectif sans vérification ({', '.join(sorted(OBJECTIFS))})")
 CODE = {"trous", "corriger", "ecrire", "boss"}
 # langages (js/langages.js) et le module qui exécute chacun (None : coloration et exercices sans exécution)
 LANGAGES = {"js": "code-js", "php": "code-php", "java": None, "python": None, "c": None, "cpp": None, "csharp": None, "sql": None, "bash": None}
@@ -92,6 +167,7 @@ for chemin in config.get("unites", []):
         if f2["id"] in ids_fiche: E(f"fiche en double : {f2['id']} ({chemin} et {ids_fiche[f2['id']]})")
         ids_fiche[f2["id"]] = chemin
         if not re.fullmatch(r"[a-z][a-z0-9-]*", f2["id"]): E(f"fiche {f2['id']} : id invalide (minuscules, chiffres, tirets)")
+        if f2.get("schema"): verifier_schema(f2["schema"], f"fiche {f2['id']}")
 
 def verifier_question(q, ou):
     t = q.get("type")
@@ -143,6 +219,26 @@ def verifier_question(q, ou):
         for et in q.get("erreursTypiques", []):
             if et.get("attendu") not in ("erreur", "echec", "conseil"): E(f"{ou} : erreur typique sans « attendu » valide (erreur | echec | conseil)")
     if t == "boss" and not q.get("source"): W(f"{ou} : boss sans « source » (quel exercice du cours ?)")
+    if t in ("schema-pointer", "schema-completer"):
+        ids = verifier_schema(q.get("schema"), ou) or set()
+        for b in q.get("bonnes", []):
+            if b not in ids: E(f"{ou} : bonne réponse {b} : nœud inconnu")
+        if t == "schema-completer" and not any(n.get("trou") for n in q.get("schema", {}).get("noeuds", [])): E(f"{ou} : aucun nœud \"trou\": true à compléter")
+        if t == "schema-completer":
+            labs = [n.get("label") for n in q["schema"]["noeuds"] if n.get("trou")]
+            if len(set(labs)) != len(labs) or not all(labs): E(f"{ou} : les nœuds à compléter ont besoin d'étiquettes (label) toutes différentes")
+    if t == "terminal":
+        verifier_terminal(q, ou)
+        if not q.get("objectifs"): E(f"{ou} : terminal sans objectifs")
+        if not q.get("indices"): W(f"{ou} : terminal sans indices")
+    if t == "permissions" and not re.fullmatch(r"[0-7]{3}", str(q.get("attendu", ""))): E(f"{ou} : « attendu » doit être un mode octal à 3 chiffres (\"750\")")
+    if t == "machine":
+        if len(q.get("memoire", [])) != 16: E(f"{ou} : « memoire » doit avoir 16 cases")
+        for c, v in (q.get("solution") or {}).items():
+            if v not in q.get("choix", []): E(f"{ou} : la solution « {v} » (case {c}) n'est pas dans « choix »")
+        if set(map(int, (q.get("solution") or {}).keys())) != set(q.get("trous", [])): E(f"{ou} : « solution » doit remplir exactement les « trous »")
+    if t == "portes" and q.get("mode", "additionneur") not in ("et", "xor", "additionneur"): E(f"{ou} : « mode » : et, xor ou additionneur")
+    if t == "binaire" and not (isinstance(q.get("attendu"), int) and 0 <= q["attendu"] <= 255): E(f"{ou} : « attendu » doit être un entier de 0 à 255")
 
 for chemin, u in unites:
     nom = u.get("id", chemin)
@@ -156,6 +252,9 @@ for chemin, u in unites:
         for k, c in enumerate(l.get("cartes", [])):
             if c.get("fiche") and c["fiche"] not in ids_fiche: E(f"{nom} · {l['id']} carte {k+1} : fiche inconnue {c['fiche']}")
             if c.get("illu") and c["illu"] not in ("boite", "porte", "cuisinier", "variables", "types", "fleche", "portee", "spread"): E(f"{nom} · {l['id']} carte {k+1} : illustration inconnue {c['illu']}")
+            if c.get("schema"): verifier_schema(c["schema"], f"{nom} · {l['id']} carte {k+1}")
+            if c.get("terminal"): verifier_terminal(c["terminal"], f"{nom} · {l['id']} carte {k+1}")
+            if c.get("widget") and c["widget"] not in WIDGETS: E(f"{nom} · {l['id']} carte {k+1} : widget inconnu {c['widget']}")
         if len(l.get("exercices", [])) < 3: W(f"{nom} · {l['id']} : moins de 3 exercices")
         for q in l.get("exercices", []): verifier_question(q, f"{nom} · {l['id']}")
     for g in u.get("jeux", []):

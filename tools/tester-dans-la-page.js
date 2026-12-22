@@ -4,24 +4,47 @@
    - chaque exemple de carte et de fiche s'exécute sans erreur (sauf "erreurVoulue": true) ;
    - filtre / map / reduce / types : les expressions du contenu s'évaluent.
    Renvoie { erreurs:[…], avertissements:[…], stats:{…} }. */
-async function testerTout(filtreUnite){
+async function testerTout({ unites = null, question = null, jobs = 4 } = {}){
+  // Seul le JS pur possède un Worker neuf à chaque exécution.
+  // PHP partage un Worker et DOM utilise des iframes : ils restent séquentiels.
+  const jsParallele = LANG?.id === "js" && aCode();
+  async function testerLots(elements, tester, parallele){
+    const rapports = [];
+    for (let i = 0; i < elements.length;) {
+      let fin = i + 1;
+      if (jsParallele && parallele(elements[i])) {
+        while (fin < elements.length && fin - i < jobs && parallele(elements[fin])) fin++;
+      }
+      rapports.push(...await Promise.all(elements.slice(i, fin).map(tester)));
+      i = fin;
+    }
+    return rapports;
+  }
   const erreurs = [], avert = [], stats = { solutions:0, erreursTypiques:0, predictions:0, exemples:0, questions:0 };
   const TROU = /_{3,}/g;
   const assembler = (depart, trous) => lignes(depart).split(TROU).map((p, i, a) => p + (i < a.length - 1 ? (trous[i] ?? "") : "")).join("");
   const norm = s => String(s).split("\n").map(normaliserSaisie).filter(Boolean).join("\n");
   const ids = new Set();
+  for (const id of unites || []) {
+    if (!D.unites.some(u => u.id === id)) erreurs.push(`Unité introuvable : ${id}`);
+  }
   for (const u of D.unites) {
-    if (filtreUnite && u.id !== filtreUnite) continue;
+    if (unites && !unites.includes(u.id)) continue;
     const ou = (q, lieu) => `${u.id} · ${lieu} · ${q.id || "?"}`;
     const questions = [];
     u.lecons.forEach(l => l.exercices.forEach(q => questions.push([q, l.id])));
     u.jeux.forEach(g => g.questions.forEach(q => questions.push([q, g.id])));
     u.quiz.questions.forEach(q => questions.push([q, "quiz"]));
     u.boss.forEach(b => b.questions ? b.questions.forEach(q => questions.push([q, b.id])) : questions.push([b, "boss"]));   // étude de cas : ses questions
-    for (const [q, lieu] of questions) {
-      stats.questions++;
+    const selection = questions.filter(([q]) => !question || q.id === question);
+    for (const [q, lieu] of selection) {
       const o = ou(q, lieu);
       if (ids.has(q.id)) erreurs.push(`${o} : identifiant en double`); ids.add(q.id);
+    }
+    const rapports = await testerLots(selection, async ([q, lieu]) => {
+      const erreurs = [], avert = [];
+      stats.questions++;
+      const o = ou(q, lieu);
       try {
         if (TYPES_CODE.has(q.type)) {
           const code = q.type === "trous" ? assembler(q.code, q.solution) : lignes(q.solution);
@@ -44,7 +67,7 @@ async function testerTout(filtreUnite){
             else if (et.diagnostic && !idsVus.includes(et.diagnostic)) erreurs.push(`${o} : l'erreur typique n°${k + 1} devait donner le diagnostic « ${et.diagnostic} », obtenu : ${resume}`);
             else if (!r2.ok && !aErreur && !idsVus.length && !r2.cas.some(c => !c.ok && (c.attendu || c.sortieAttendue || c.details?.length))) avert.push(`${o} : l'erreur typique n°${k + 1} échoue sans explication`);
           }
-          continue;
+          return { erreurs, avert };
         }
         if (q.type === "predire" && !aCode()) stats.predictions++;   // code non exécuté : la réponse écrite (ou le choix) fait foi
         else if (q.type === "predire") {
@@ -76,26 +99,46 @@ async function testerTout(filtreUnite){
         if (q.type === "objet") q.cles.forEach(k => { if (!q.bonnes[k]?.every(b => q.etiquettes.includes(b))) erreurs.push(`${o} : bonne étiquette absente pour ${k}`); });
         if (q.type === "fisher-yates" && q.tirages.some((j, k) => j < 0 || j > q.tableau.length - 1 - k)) erreurs.push(`${o} : tirage j hors de [0, i]`);
         if (q.type === "tri" && q.items.some(([, c]) => c < 0 || c >= q.categories.length)) erreurs.push(`${o} : catégorie inexistante`);
+        if (q.type === "terminal") {
+          stats.terminaux = (stats.terminaux || 0) + 1;
+          const t = new Terminal(q.etat || {});
+          const avant = q.objectifs.filter(ob => objectifAtteint(t, ob)).length;
+          if (avant === q.objectifs.length) erreurs.push(`${o} : tous les objectifs sont déjà remplis avant la moindre commande`);
+          const sorties = [];
+          for (const c of Array.isArray(q.solution) ? q.solution : lignes(q.solution).split("\n").filter(Boolean)) { const r = t.executer(c); const errs = r.filter(l => l.err && !l.neutre).map(l => l.t); if (errs.length && !q.erreursAttendues) avert.push(`${o} : la solution « ${c} » affiche une erreur : ${errs[0]}`); sorties.push(...r.map(l => l.t)); }
+          const manque = q.objectifs.filter(ob => !objectifAtteint(t, ob));
+          if (manque.length) erreurs.push(`${o} : la SOLUTION ne remplit pas : ${manque.map(m => m.texte).join(" | ")}`);
+        }
+        if (q.type === "permissions" && q.depart === q.attendu) erreurs.push(`${o} : départ = attendu`);
         if (!q.explication && q.type !== "boss") avert.push(`${o} : pas d'explication`);
         for (const n of q.notions || []) if (!FICHES[n]) erreurs.push(`${o} : notion « ${n} » sans fiche`);
       } catch(e) { erreurs.push(`${o} : exception ${e.message}`); }
-    }
+      return { erreurs, avert };
+    }, ([q]) => !q.dom && (TYPES_CODE.has(q.type) || q.type === "predire" || (q.type === "qcm" && q.code && q.verifierSortie)));
+    for (const r of rapports) { erreurs.push(...r.erreurs); avert.push(...r.avert); }
+    if (question) continue;  // les exemples et les liens de toute l'unité restent vérifiés en mode unité/complet
     // exemples des cartes et des fiches
     const exemples = [];
     u.lecons.forEach(l => l.cartes.forEach((c, k) => { if (c.code && c.executable !== false && aCode()) exemples.push([`${l.id} carte ${k + 1}`, lignes(c.code), c.erreurVoulue, c.donnees, c.dom, c]); }));
     if (aCode()) u.fiches.forEach(f => (f.exemples || []).forEach((ex, k) => { if (ex.executable !== false) exemples.push([`fiche ${f.id} ex ${k + 1}`, lignes(ex.code), ex.erreurVoulue || /erreur/i.test(ex.titre || ""), null, ex.dom, ex]); }));
-    for (const [lieu, code, voulue, donnees, dom, src] of exemples) {
+    const rapportsExemples = await testerLots(exemples, async ([lieu, code, voulue, donnees, dom, src]) => {
+      const erreurs = [], avert = [];
       const r = dom ? await executerDom({ code, dom }) : await executer({ code, donnees: donnees || null, ...champsExec(src) });
       stats.exemples++;
       const avertissement = (r.conseils || []).find(c => c.avertissement);   // un avertissement du langage (PHP : Warning) compte comme une erreur
       const plante = r.erreur || avertissement;
       if (plante && !voulue) erreurs.push(`${u.id} · ${lieu} : l'exemple plante (${plante.message.slice(0, 120)})`);
       if (!plante && voulue) avert.push(`${u.id} · ${lieu} : erreur annoncée mais le code ne plante pas`);
-    }
+      return { erreurs, avert };
+    }, ([, , , , dom]) => !dom);
+    for (const r of rapportsExemples) { erreurs.push(...r.erreurs); avert.push(...r.avert); }
+    // terminaux des cartes : chaque suggestion s'exécute sans exception
+    for (const l of u.lecons) for (const [k, c] of l.cartes.entries()) if (c.terminal) { try { const t = new Terminal(c.terminal); for (const s of c.terminal.suggestions || []) t.executer(s); } catch(e) { erreurs.push(`${u.id} · ${l.id} carte ${k + 1} : terminal en erreur (${e.message})`); } }
     // liens [[fiche]] dans les textes
     const texte = JSON.stringify(u);
     for (const m of texte.matchAll(/\[\[([a-z][a-z0-9-]*)(?:\|[^\]]+)?\]\]/g)) if (!FICHES[m[1]]) erreurs.push(`${u.id} : lien vers une fiche inconnue [[${m[1]}]]`);
     for (const l of u.lecons) for (const c of l.cartes) if (c.fiche && !FICHES[c.fiche]) erreurs.push(`${u.id} · ${l.id} : fiche inconnue ${c.fiche}`);
   }
+  if (question && !stats.questions) erreurs.push(`Question introuvable : ${question}`);
   return { erreurs, avertissements:avert, stats };
 }

@@ -34,6 +34,8 @@ js/banc.js, js/worker.js   Module code-js : banc d'essai JavaScript (tests, diag
 js/editeur.js              L'éditeur de code (barre de symboles et indentation du langage du cours)
 js/php.js, js/vendor/php-wasm/   Module code-php : PHP 8.3 en WebAssembly, requête simulée, tests, erreurs traduites (tools/php-wasm/ le reconstruit)
 js/dom.js, js/dom-harnais.js                Module dom : page web dans une iframe isolée, harnais de test
+js/interactif.js           Module interactif (toujours chargé) : schémas animés (SVG, ou présentation adaptative schema.presentation), terminal simulé,
+                           widgets (permissions, binaire, portes, machine), types terminal, schema-pointer, schema-completer… (docs/format-memo.md)
 content/config.json        app (nom, clé, mascotte, couleurs, modules), sommaire des unités, projet (facultatif), rangs, badges
 content/unites/uNN-*.json  Une unité par fichier : fiches, leçons, jeux, quiz, boss
 content/pages/             Pages web des exercices DOM (module dom)
@@ -42,6 +44,7 @@ tools/                     Tests et outils (voir « Tests »), configurer.py, bu
                            exemples/ (une unité de test par langage : php, java ; modèle seulement)
 supports/                  Les supports bruts déposés par l'élève (slides, PDF, énoncés) ; registre dans docs/cours/index.md
 docs/format-contenu.md     LA référence du format du contenu (config, tous les types, tests, diagnostics, boss)
+docs/schemas-adaptatifs.md Les présentations adaptatives des schémas, et comment y migrer un cours
 docs/format-memo.md        Le mémo court du format : de quoi écrire une unité sans lire la référence entière
 docs/modules.md            Les modules, et comment en ajouter un (PHP, terminal…)
 docs/feuille-de-route.md   Les améliorations prévues du modèle, par lots (à cocher)
@@ -67,6 +70,8 @@ manifest.webmanifest, sw.js, icones/   Appli installable, hors connexion (config
 - **Bac à sable de code** : `executer({ code, donnees, prelude, tests, contexte, …champsExec(q) })` appelle l'exécution du langage du cours. JavaScript (module `code-js`) : `executerJs` crée un Worker neuf, tué après 2 s ; `executerTout` (banc.js) exécute, teste chaque cas avec des arguments gelés, analyse le code (interdit, obligatoire, conseils), diagnostique le premier cas raté. PHP (module `code-php`, `js/php.js`) : un Worker gardé vivant, PHP en WebAssembly téléchargé au premier exercice de code puis gardé en cache, chaque exécution étant une requête HTTP simulée neuve. Détails dans `docs/format-contenu.md` et `docs/modules.md`.
 - **Bac à sable DOM** (module `dom`) : iframe `sandbox="allow-scripts allow-forms"` (+ `allow-modals` dans l'aperçu ; sans accès à l'appli ni à la sauvegarde), code de l'élève importé comme module, modules fournis importables (`dom.fichiers`, ex. la bibliothèque du prof), `tests.etapes` (clics, saisies, envois de formulaire, réponses à `confirm`, scripts, comptages) ; un envoi de formulaire sans `preventDefault` est détecté.
 - **Progression** : unité ouverte si première, déjà ouverte (`ST.ouvertes`) ou quiz précédent validé (seuil 80 %). Les boss ne bloquent pas la suite : ni l'unité suivante, ni les étapes qui les suivent dans un parcours ; l'étape en cours (« Continuer », « Reprendre ») ignore les boss non faits, sauf s'il ne reste qu'eux. Identifiants explicites partout : ajouter du contenu ne casse jamais une sauvegarde. Ne **jamais** changer l'`id` d'un élément existant, ni `app.cle` une fois publié.
+- **Numéros d'écran** : chaque question est affichée avec son `id` (« n° u03-l2-e4 »), chaque carte avec un numéro calculé (`<leçon>-c<k>`, `<boss>-c<k>`, dans `preparerUnite`). Le drapeau de la barre de session ouvre « Signaler un souci » (le numéro + un message à copier pour le prof). `allerA(ref)` ouvre l'écran en **aperçu** (rien n'est compté) : champ « Aller à un n° d'écran » dans Profil, champ d'import de la sauvegarde, ou `?ex=u03-l2-e4` dans l'adresse. D'où, encore plus : ne jamais changer un `id`.
+- **Mode dieu** (`?dieu` dans l'adresse, retenu pour l'onglet ; `?dieu=0` ou la pastille « ⚡ Dieu » pour en sortir) : toutes les unités et étapes ouvertes, pour essayer n'importe quel exercice ; `save()` ne fait rien, la vraie sauvegarde reste intacte (`MODE_DIEU`, `js/base.js`).
 - **Répétition espacée** : `noterNotions(q, ok)` après chaque question ; boîtes 1 à 5, intervalles 1, 2, 4, 8, 16 jours ; une erreur ramène à la boîte 1. Le défi du jour prend d'abord les notions dues, puis les erreurs récentes, puis des révisions.
 
 ## Exigences pédagogiques (valables pour tous les cours)
@@ -98,6 +103,7 @@ python3 tools/valider-contenu.py        # structure du contenu, ids, champs, lie
 python3 tools/tester-exercices.py       # dans Chromium : chaque solution passe, chaque erreur typique échoue avec le bon diagnostic,
                                         # chaque « prédire » est juste, chaque exemple tourne (--unite u02, --avertissements)
 python3 tools/test-parcours.py          # tout le parcours par l'interface, défi du jour, vues, sauvegarde (--captures)
+python3 tools/tester-schemas.py         # présentations adaptatives des schémas, 3 largeurs/thèmes (--exemple interactif)
 # dans le modèle, chaque langage a son unité d'exemple : --exemple php (PHP exécuté), --exemple java (sans exécution)
 for x in php java; do python3 tools/valider-contenu.py --exemple $x && python3 tools/tester-exercices.py --exemple $x && python3 tools/test-parcours.py --exemple $x; done
 python3 tools/configurer.py             # après un changement de config.app : index.html, manifest, sw.js, icônes, README (--sans-icones)
@@ -105,7 +111,9 @@ python3 tools/valider-contenu.py --fiches   # + la liste des fiches par unité (
 python3 tools/apercu-mascottes.py --catalogue   # docs/mascottes.png ; avec un JSON de propositions : l'aperçu à montrer à l'élève
 ```
 
-GitHub Actions (`.github/workflows/tests.yml`) lance les trois tests à chaque push.
+Pendant les corrections, `tester-exercices.py --unite uNN --question ID` cible une question (id exact) ; `--modifies [REF]` cible les unités modifiées depuis REF (HEAD par défaut), ou lance le test complet si le moteur ou les ressources communes ont changé. Toujours lancer la validation globale, puis retester toute l'unité avant de la terminer. `--jobs 1` désactive la concurrence JavaScript (4 par défaut) ; PHP et DOM restent séquentiels. Le parcours utilise le mode mouvement réduit ; `--animations` conserve l'animation. Les deux scripts affichent leur durée.
+
+GitHub Actions (`.github/workflows/tests.yml`) lance les trois tests complets à chaque push, les régressions des filtres et de la concurrence, et les unités d'exemple (`interactif`, `php`, `java`).
 
 ## Design
 

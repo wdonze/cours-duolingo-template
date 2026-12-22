@@ -11,7 +11,7 @@ const BRAVO = ["Bien joué !", "Excellent !", "Parfait !", "Bravo !", "Ça compi
 function runSession(steps, opts){
   closeSession();
   const ses = h(`<div class="session" role="dialog" aria-modal="true" aria-label="${esc(opts.title)}">
-    <div class="s-top"><div class="wrap"><button class="iconbtn" data-quit aria-label="Quitter">${I.x}</button><div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="s-count"></span></div></div>
+    <div class="s-top"><div class="wrap"><button class="iconbtn" data-quit aria-label="Quitter">${I.x}</button><div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="s-count"></span><button class="iconbtn signaler" data-signaler aria-label="Signaler un souci sur cet écran" title="Signaler un souci">${I.flag}</button></div></div>
     <div class="s-body"><div class="wrap" id="s-main"></div></div>
     <div class="s-foot"><div class="wrap"></div></div></div>`);
   document.body.appendChild(ses); document.body.style.overflow = "hidden"; document.body.classList.add("en-session"); majCalques();
@@ -26,6 +26,7 @@ function runSession(steps, opts){
   let idx = 0, answered = 0, correct = 0, bonus = 0, current = null, sheet = null, sheetObs = null, retried = new Set(), results = [], occupe = false;
   const qTotal = steps.filter(s => s.kind === "q").length;
   nettoyerSession = () => { current?.cleanup?.(); current = null; sheetObs?.disconnect(); };
+  ses.querySelector("[data-signaler]").onclick = () => { const st = queue[idx]; signaler(st ? (st.kind === "carte" ? st.carte : st.q) : null); };
   ses.querySelector("[data-quit]").onclick = () => confirmBox("Quitter la session ?", "Les XP de cette session seront perdus. Ton travail en cours reste gardé en brouillon.", "Quitter", () => { closeSession(); render(); });
 
   let pMax = 0;
@@ -40,12 +41,14 @@ function runSession(steps, opts){
     if (st.kind === "carte") {
       const c = st.carte;
       const art = h(`<article class="lcard">${c.illu ? `<div class="illu">${illu(c.illu, c)}</div>` : ""}<h2>${richInline(c.titre)}</h2><div class="rich">${rich(c.texte || "")}</div></article>`);
+      enrichirCarte(art, c);
       if (c.code) art.appendChild(c.executable === false || !aCode() ? h(`<div>${codeHTML(lignes(c.code))}</div>`) : blocExecutable(lignes(c.code), { donnees:c.donnees, dom:c.dom, source:c }));
       if (c.apres) art.appendChild(h(`<div class="rich">${rich(c.apres)}</div>`));
       if (c.analogie) art.appendChild(h(`<div class="aside analogie">${I.egg.replace("<svg", '<svg style="color:var(--gold-deep)"')}<div><b class="t">L'image à retenir</b><div class="rich">${rich(c.analogie)}</div></div></div>`));
       if (c.astuce) art.appendChild(h(`<div class="aside tip">${I.bulb.replace("<svg", '<svg style="color:var(--teal)"')}<div><b class="t">Bon à savoir</b><div class="rich">${rich(c.astuce)}</div></div></div>`));
       if (c.piege) art.appendChild(h(`<div class="aside piege">${I.warn.replace("<svg", '<svg style="color:var(--ko)"')}<div><b class="t">Attention, piège</b><div class="rich">${rich(c.piege)}</div></div></div>`));
       if (c.fiche && FICHES[c.fiche]) art.appendChild(h(`<p class="note">Fiche de théorie : <button type="button" class="fl" data-fiche="${esc(c.fiche)}">${esc(FICHES[c.fiche].titre)}</button></p>`));
+      if (c.ref) art.appendChild(h(`<p class="ref-num">n° ${esc(c.ref)}</p>`));
       main.appendChild(art);
       foot.innerHTML = `${idx > 0 && queue[idx-1].kind === "carte" ? `<button class="btn ghost" data-prev aria-label="Carte précédente">←</button>` : ""}<button class="btn" data-next>Continuer</button>`;
       foot.querySelector("[data-next]").onclick = garde(() => { idx++; show(); });
@@ -55,7 +58,7 @@ function runSession(steps, opts){
     }
     const q = st.q;
     const titre = q.question || q.titre || "";
-    const box = h(`<div><div class="qkind">${esc(KIND_NAME[q.type] || "")}${q.source ? `<span class="qsource">· ${esc(q.source)}</span>` : ""}${st.retry ? " · nouvelle chance" : ""}</div>${titre ? `<h2 class="qtitle">${richInline(titre)}</h2>` : ""}${q.consigne ? `<p class="consigne">${richInline(q.consigne)}</p>` : ""}</div>`);
+    const box = h(`<div><div class="qkind">${q.id ? `<span class="ref-num">n° ${esc(q.id)}</span>` : ""}${esc(KIND_NAME[q.type] || "")}${q.source ? `<span class="qsource">· ${esc(q.source)}</span>` : ""}${st.retry ? " · nouvelle chance" : ""}</div>${titre ? `<h2 class="qtitle">${richInline(titre)}</h2>` : ""}${q.consigne ? `<p class="consigne">${richInline(q.consigne)}</p>` : ""}</div>`);
     main.appendChild(box);
     foot.innerHTML = `<button class="btn ok" data-check disabled>Vérifier</button>`;
     const btn = foot.querySelector("[data-check]");
@@ -81,7 +84,7 @@ function runSession(steps, opts){
     try { r = await current.check(); } finally { occupe = false; }
     if (r.retry) {
       // exercice de code raté : l'élève corrige et revérifie ; « Passer » au bout de 3 essais
-      const s = feuille(false, r.essais >= 3 ? "Toujours pas…" : "Pas encore", r.detailHTML || "", `<button class="btn ko" data-fix style="flex:1">Corriger mon code</button>${r.essais >= 3 ? `<button class="btn ghost" data-skip>Passer</button>` : ""}`);
+      const s = feuille(false, r.essais >= 3 ? "Toujours pas…" : "Pas encore", r.detailHTML || "", `<button class="btn ko" data-fix style="flex:1">${current.code === "terminal" ? "Reprendre le terminal" : "Corriger mon code"}</button>${r.essais >= 3 ? `<button class="btn ghost" data-skip>Passer</button>` : ""}`);
       s.querySelector("[data-fix]").onclick = garde(() => { retirerFeuille(); current.reouvrir(); foot.innerHTML = `<button class="btn ok" data-check>Vérifier</button>`; const b = foot.querySelector("[data-check]"); b.disabled = !current.ready(); b.onclick = garde(() => verify(q, st)); current.el.querySelector("textarea, input")?.focus({ preventScroll:true }); });
       s.querySelector("[data-skip]")?.addEventListener("click", garde(() => conclure(q, st, { ok:false, passe:true }, current)));
       s.querySelector("[data-fix]").focus({ preventScroll:true });
@@ -95,8 +98,8 @@ function runSession(steps, opts){
     const essais = cur?.essais?.() || 1, indices = cur?.indicesVus?.() || 0;
     if (r.ok) { correct += st.retry ? 0 : 1; bonus += r.bonus || 0; }
     results.push({ q, ok:r.ok, retry:!!st.retry, essais, indices, passe:!!r.passe });
-    noterNotions(q, r.ok && essais === 1 && !indices);
-    if (q.id && q.type !== "boss") { const i = ST.erreurs.indexOf(q.id); if (r.ok && essais === 1 && i >= 0) ST.erreurs.splice(i, 1); if ((!r.ok || essais > 1) && i < 0) ST.erreurs.push(q.id); if (ST.erreurs.length > 80) ST.erreurs.shift(); }
+    if (!opts.apercu) noterNotions(q, r.ok && essais === 1 && !indices);
+    if (!opts.apercu && q.id && q.type !== "boss") { const i = ST.erreurs.indexOf(q.id); if (r.ok && essais === 1 && i >= 0) ST.erreurs.splice(i, 1); if ((!r.ok || essais > 1) && i < 0) ST.erreurs.push(q.id); if (ST.erreurs.length > 80) ST.erreurs.shift(); }
     save();
     if (!r.ok && !cur?.code && opts.requeue && !retried.has(q)) { retried.add(q); queue.push({ kind:"q", q, retry:true }); }
     const corps = `${!r.ok && r.answer ? `<p class="answer">Bonne réponse : ${richInline(r.answer)}</p>` : ""}${!r.ok && r.answerHTML ? `<p class="answer">Bonne réponse :</p>${r.answerHTML}` : ""}${r.detailHTML && r.ok ? r.detailHTML : ""}${r.passe ? `<p>Pas de souci : cet exercice reviendra dans ton défi du jour. Relis la fiche de la notion avant.</p>` : ""}${q.explication && (r.ok || !cur?.code) ? `<div class="rich">${rich(q.explication)}</div>` : ""}${!r.ok && q.notions?.length ? `<p class="note" style="margin-top:6px">Revoir : ${q.notions.filter(n => FICHES[n]).map(n => `<button type="button" class="fl" data-fiche="${esc(n)}">${esc(FICHES[n].titre)}</button>`).join(", ")}</p>` : ""}`;
@@ -238,6 +241,66 @@ function startDaily(){
   }});
 }
 
+/* ---------------- numéros d'écran : signaler un souci, aller directement à un exercice ----------------
+   Chaque question a son id (u10-l3-e6, u10-quiz-q4, u10-b1-q2…), chaque carte un numéro (u10-l3-c2, u10-b1-c1).
+   L'élève le donne au prof ; « Aller à un n° » (Profil) ou ?ex=u10-l3-e6 dans l'adresse ouvre l'écran en aperçu. */
+function trouverRef(ref){
+  ref = String(ref || "").trim().replace(/^n°\s*/i, "").replace(/^#/, "").toLowerCase();
+  if (!ref) return null;
+  for (const u of D.unites) {
+    for (const l of u.lecons) {
+      if (l.id === ref) return { u, lecon:l, depuis:0 };
+      const c = l.cartes.findIndex(x => x.ref === ref); if (c >= 0) return { u, lecon:l, depuis:c };
+      const q = l.exercices.find(x => x.id === ref); if (q) return { u, q };
+    }
+    for (const g of u.jeux) { if (g.id === ref) return { u, jeu:g }; const q = g.questions.find(x => x.id === ref); if (q) return { u, q }; }
+    const qq = u.quiz.questions.find(x => x.id === ref); if (qq) return { u, q:qq };
+    if (ref === `${u.id}-quiz`) return { u, quiz:true };
+    for (const b of u.boss) {
+      if (b.id === ref) return { u, boss:b };
+      const c = (b.cartes || []).findIndex(x => x.ref === ref); if (c >= 0) return { u, boss:b, depuis:c };
+      const q = (b.questions || []).find(x => x.id === ref); if (q) return { u, q };
+    }
+  }
+  return null;
+}
+function allerA(ref){
+  const t = trouverRef(ref); if (!t) return false;
+  const fin = () => ({ title:"Aperçu terminé", text:`Écran ${String(ref).trim()} : rien n'a été compté dans ta progression.`, xp:0, mood:"happy" });
+  if (t.q) runSession([{ kind:"q", q:t.q }], { title:`n° ${t.q.id}`, apercu:true, onEnd:fin });
+  else if (t.lecon) runSession([...t.lecon.cartes.slice(t.depuis).map(c => ({ kind:"carte", carte:c })), ...t.lecon.exercices.map(q => ({ kind:"q", q }))], { title:t.lecon.titre, apercu:true, onEnd:fin });
+  else if (t.boss && t.boss.questions) runSession([...(t.boss.cartes || []).slice(t.depuis || 0).map(c => ({ kind:"carte", carte:c })), ...t.boss.questions.map(q => ({ kind:"q", q }))], { title:t.boss.titre, apercu:true, onEnd:fin });
+  else if (t.boss) startBoss(t.u, t.boss.id);
+  else if (t.jeu) startGame(t.u, t.jeu.id);
+  else if (t.quiz) startQuiz(t.u);
+  return true;
+}
+function signaler(item){
+  const ref = item?.ref || item?.id || "";
+  const titre = String(item?.question || item?.titre || "").replace(/[`*]/g, "").slice(0, 90);
+  const m = h(`<div class="modal-bg"><div class="modal signal" role="dialog" aria-modal="true" aria-labelledby="sig-t"><h3 id="sig-t">Signaler un souci</h3>
+    ${ref ? `<p>Donne ce numéro à ton prof : il ouvre exactement cet écran.</p><p class="sig-num">n° ${esc(ref)}</p>` : `<p>Décris ce que tu vois et où.</p>`}
+    <label for="sig-txt" style="display:block;font-weight:800;margin-top:10px">Qu'est-ce qui ne va pas ?</label>
+    <textarea id="sig-txt" class="save" style="min-height:80px" placeholder="Ex. : la réponse attendue est fausse, le schéma est coupé, je ne sais pas quel nom de serveur taper…"></textarea>
+    <p class="sig-msg" style="font-weight:700;margin-top:6px"></p>
+    <div class="row-btns"><button class="btn ghost" data-a="no">Fermer</button><button class="btn" data-a="copier">Copier le message</button></div></div></div>`);
+  const avant = document.activeElement;
+  const fermer = () => { document.removeEventListener("keydown", echap, true); m.remove(); majCalques(); if (avant?.isConnected) avant.focus({ preventScroll:true }); };
+  const echap = e => { if (e.key === "Escape") { e.stopPropagation(); fermer(); } };
+  document.addEventListener("keydown", echap, true);
+  m.addEventListener("click", e => {
+    const a = e.target.closest("[data-a]")?.dataset.a;
+    if (a === "no" || e.target === m) return fermer();
+    if (a === "copier") {
+      const txt = `${APP.nom} · n° ${ref || "?"}${titre ? ` · « ${titre} »` : ""}\n${m.querySelector("#sig-txt").value.trim() || "(pas de description)"}\n— ${navigator.userAgent.match(/(Firefox|Edg|Chrome|Safari)\/[\d.]+/)?.[0] || "navigateur"}, ${innerWidth}×${innerHeight}`;
+      const msg = m.querySelector(".sig-msg");
+      const repli = () => { const ta = m.querySelector("#sig-txt"); ta.value = txt; ta.select(); msg.textContent = "Sélectionné : copie-le avec Ctrl+C ou un appui long."; };
+      try { navigator.clipboard.writeText(txt).then(() => { msg.textContent = "Message copié : colle-le dans ton message au prof."; }, repli); } catch(err) { repli(); }
+    }
+  });
+  document.body.appendChild(m); majCalques(); m.querySelector("#sig-txt").focus();
+}
+
 /* ---------------- coquille ---------------- */
 let VIEW = "home";
 function go(v){ VIEW = v; render(); window.scrollTo(0, 0); }
@@ -255,7 +318,8 @@ function shell(){
 function renderTop(){
   const s = streakNow(); const { cur } = rankOf(ST.xp);
   const el = document.getElementById("stats"); if (!el) return;
-  el.innerHTML = `<span class="rank-chip">${esc(cur.nom)}</span><button class="stat flame ${s ? "" : "off"}" data-go="profil" title="Série de jours" aria-label="Série : ${s} jour${s > 1 ? "s" : ""}">${I.flame}${s}</button><button class="stat xp" data-go="profil" title="Points d'expérience" aria-label="${fmt(ST.xp)} points d'expérience">${I.gem}${fmtCourt(ST.xp)}</button>`;
+  el.innerHTML = `${MODE_DIEU ? `<button class="dieu-chip" data-dieu title="Mode dieu : tout est ouvert, rien n'est enregistré. Toucher pour en sortir.">⚡ Dieu</button>` : ""}<span class="rank-chip">${esc(cur.nom)}</span><button class="stat flame ${s ? "" : "off"}" data-go="profil" title="Série de jours" aria-label="Série : ${s} jour${s > 1 ? "s" : ""}">${I.flame}${s}</button><button class="stat xp" data-go="profil" title="Points d'expérience" aria-label="${fmt(ST.xp)} points d'expérience">${I.gem}${fmtCourt(ST.xp)}</button>`;
+  el.querySelector("[data-dieu]")?.addEventListener("click", () => confirmBox("⚡ Mode dieu", "Toutes les unités et toutes les étapes sont ouvertes, pour essayer n'importe quel exercice. Rien n'est enregistré : en sortant (ou en fermant l'onglet), tu retrouves ta vraie progression.", "Quitter le mode dieu", quitterModeDieu, false));
   document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-current", t.dataset.go === VIEW ? "page" : "false"));
 }
 function render(){
@@ -285,7 +349,7 @@ function viewHome(){
   if (proposerInstall()) setTimeout(() => { if (proposerInstall() && VIEW === "home" && !document.querySelector("body > .session, body > .modal-bg, body > .drawer")) aideInstall(true); }, 900);
   // un boss ne bloque jamais la suite : une étape s'ouvre quand l'étape précédente qui n'est pas un boss est faite
   const estBoss = s => s.startsWith("boss:");
-  const precedentFait = (u, i) => { for (let j = i - 1; j >= 0; j--) if (!estBoss(u.parcours[j])) return noeudFait(u, u.parcours[j]); return true; };
+  const precedentFait = (u, i) => { if (MODE_DIEU) return true; for (let j = i - 1; j >= 0; j--) if (!estBoss(u.parcours[j])) return noeudFait(u, u.parcours[j]); return true; };
   // l'étape en cours (« Continuer », bouton « Reprendre ») : la première leçon, le premier jeu ou quiz à faire ;
   // un boss seulement s'il ne reste rien d'autre (un boss sauté ne retient pas l'élève en arrière)
   const ouvrables = D.unites.filter(uniteOuverte).flatMap(u => u.parcours.map((s, i) => ({ u, s, i }))).filter(({ u, s, i }) => !noeudFait(u, s) && precedentFait(u, i));
@@ -498,10 +562,17 @@ function viewProfil(){
   sv.addEventListener("click", e => {
     const a = e.target.closest("[data-a]")?.dataset.a;
     if (a === "copy") { const ta = sv.querySelector("#save-out"); const repli = () => { ta.select(); msg.textContent = "Sélectionné : copie-le avec Ctrl+C ou un appui long."; }; try { navigator.clipboard.writeText(code).then(() => { msg.textContent = "Code copié."; }, repli); } catch(err) { repli(); } }
+    if (a === "import" && trouverRef(sv.querySelector("#save-in").value)) { allerA(sv.querySelector("#save-in").value); return; }
     if (a === "import") { try { const raw = sv.querySelector("#save-in").value.trim(); const obj = JSON.parse(decodeURIComponent(escape(atob(raw)))); if (!obj || typeof obj.xp !== "number") throw 0; ST = normaliser(obj); save(); applyTheme(); render(); toast(I.check, "Sauvegarde importée", `${fmt(ST.xp)} XP récupérés.`); } catch(err) { msg.textContent = "Ce code n'est pas valide. Vérifie qu'il est complet, sans espace ajouté."; } }
     if (a === "reset") confirmBox("Tout effacer ?", "XP, série, badges, unités validées et brouillons seront perdus sur cet appareil. Pense à copier ton code avant.", "Tout effacer", () => { ST = freshState(); save(); applyTheme(); render(); toast(I.check, "Progression remise à zéro", "Nouveau départ !"); });
   });
   el.appendChild(sv);
+  const va = h(`<div class="panel" style="margin-top:18px"><h2 class="sec-title">Aller à un n° d'écran</h2><p class="muted" style="font-size:14px">Chaque exercice et chaque carte a un numéro, en haut (ex. <code>u03-l2-e4</code>). Tape-le ici pour l'ouvrir directement, sans que rien ne compte dans ta progression.</p>
+    <div class="row-btns" style="flex-wrap:nowrap"><input id="ref-in" class="save" style="min-height:0;height:44px;flex:1" placeholder="u03-l2-e4" autocapitalize="off" autocomplete="off" spellcheck="false" aria-label="Numéro d'écran"><button class="btn small" data-a="aller">Ouvrir</button></div><p id="ref-msg" style="font-weight:700;margin-top:8px"></p></div>`);
+  const ouvrir = () => { if (!allerA(va.querySelector("#ref-in").value)) va.querySelector("#ref-msg").textContent = "Aucun écran ne porte ce numéro. Vérifie l'orthographe (ex. u03-l2-e4)."; };
+  va.querySelector("[data-a=aller]").onclick = ouvrir;
+  va.querySelector("#ref-in").onkeydown = e => { if (e.key === "Enter") ouvrir(); };
+  el.appendChild(va);
   return el;
 }
 function applyTheme(){ if (ST.theme) document.documentElement.setAttribute("data-theme", ST.theme); else document.documentElement.removeAttribute("data-theme"); }
@@ -518,11 +589,11 @@ function preparerUnite(u, i){
   u.numero = u.numero ?? i + 1;
   u.lecons = u.lecons || []; u.jeux = u.jeux || []; u.boss = u.boss || []; u.fiches = u.fiches || [];
   u.quiz = u.quiz || { questions:[] };
-  u.lecons.forEach(l => { l.cartes = l.cartes || []; l.exercices = l.exercices || []; l.exercices.forEach((q, k) => q.id = q.id || `${l.id}-e${k}`); });
+  u.lecons.forEach(l => { l.cartes = l.cartes || []; l.exercices = l.exercices || []; l.exercices.forEach((q, k) => q.id = q.id || `${l.id}-e${k}`); l.cartes.forEach((c, k) => c.ref = `${l.id}-c${k + 1}`); });
   u.jeux.forEach(g => g.questions.forEach((q, k) => q.id = q.id || `${g.id}-${k}`));
   u.quiz.questions.forEach((q, k) => q.id = q.id || `${u.id}-quiz-${k}`);
   // boss de code (type "boss") ou « étude de cas » : "questions" (cours sans code), précédées d'une carte avec l'énoncé
-  u.boss.forEach(b => { if (b.questions) b.questions.forEach((q, k) => q.id = q.id || `${b.id}-${k}`); else b.type = "boss"; });
+  u.boss.forEach(b => { if (b.questions) b.questions.forEach((q, k) => q.id = q.id || `${b.id}-${k}`); else b.type = "boss"; (b.cartes || []).forEach((c, k) => c.ref = `${b.id}-c${k + 1}`); });
   for (const f of u.fiches) FICHES[f.id] = { ...f, unite:u };
   if (!u.parcours) u.parcours = [...u.lecons.map(l => l.id), ...u.jeux.map(g => `jeu:${g.id}`), "quiz", ...u.boss.map(b => `boss:${b.id}`)];
 }
@@ -544,7 +615,7 @@ async function boot(){
   }
   D.unites.forEach(preparerUnite);
   ST = loadState(); applyTheme();
-  try { render(); }
+  try { render(); const ex = new URLSearchParams(location.search).get("ex") || (location.hash.match(/^#ex=(.+)$/) || [])[1]; if (ex && !allerA(decodeURIComponent(ex))) toast(I.cross, "Numéro inconnu", ex); }
   catch(err) {
     console.error(err);
     $app.innerHTML = `<main class="wrap" style="padding-top:60px"><h2>Ta sauvegarde n'a pas pu être lue</h2><p style="margin:8px 0 16px">Elle est peut-être abîmée. Tu peux repartir de zéro sur cet appareil.</p><button class="btn" data-reset>Repartir de zéro</button></main>`;
