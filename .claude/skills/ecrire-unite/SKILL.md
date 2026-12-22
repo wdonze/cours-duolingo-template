@@ -34,6 +34,8 @@ python3 tools/valider-contenu.py
 PORT=8771 python3 tools/tester-exercices.py --unite uNN
 ```
 
+Pour corriger une question en échec, utilise son id exact : `PORT=8771 python3 tools/tester-exercices.py --unite uNN --question ID`. Regroupe les corrections avant de relancer les tests. Une fois les corrections faites, relance **la validation globale et tous les tests de l'unité** (sans `--question`). Les tests JavaScript purs utilisent jusqu'à 4 exécutions simultanées ; avec plusieurs sous-agents sur une petite machine, `--jobs 1` ou `--jobs 2` évite de saturer le CPU.
+
 Corrige jusqu'au vert, sans avertissement sur ton unité. Pour les sorties longues, ne garde que les lignes en échec (`| grep -v "✓"`).
 
 ## Compte rendu (10 lignes au plus)

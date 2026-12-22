@@ -33,3 +33,15 @@ pip install playwright && playwright install chromium   # une fois, pour les tes
 python3 tools/valider-contenu.py && python3 tools/tester-exercices.py && python3 tools/test-parcours.py
 python3 tools/configurer.py                    # après avoir changé le nom, la mascotte ou les couleurs
 ```
+
+Pour accélérer les corrections locales (sans remplacer les tests complets avant publication) :
+
+```bash
+python3 tools/valider-contenu.py
+python3 tools/tester-exercices.py --unite u01
+python3 tools/tester-exercices.py --unite u01 --question ID   # ID exact
+python3 tools/tester-exercices.py --modifies HEAD             # changements locaux, y compris non suivis
+python3 tools/tester-exercices.py --modifies HEAD~1           # depuis un commit précédent
+```
+
+Les tests JavaScript purs utilisent jusqu'à 4 exécutions simultanées (`--jobs 1` pour une comparaison séquentielle) ; PHP et DOM restent séquentiels. Le parcours désactive les animations par défaut (`--animations` pour les conserver). Les deux scripts indiquent leur durée.

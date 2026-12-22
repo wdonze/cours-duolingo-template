@@ -11,12 +11,13 @@ Usage : python3 tools/test-parcours.py [--captures] [--largeur 390] [--exemple p
 """
 import argparse, sys, time
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 from outils import serveur, navigateur, exemple, URL, RACINE
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--captures", action="store_true", help="enregistrer une capture par type de question dans tools/captures/")
 ap.add_argument("--largeur", type=int, default=390)
+ap.add_argument("--animations", action="store_true", help="conserver les animations (plus lent, pour comparaison)")
 ap.add_argument("--exemple", help="jouer une unité d'exemple de tools/exemples/ (php, java…) au lieu du contenu")
 args = ap.parse_args()
 CAP = RACINE / "tools" / "captures"
@@ -24,6 +25,7 @@ if args.captures:
     CAP.mkdir(exist_ok=True)
 
 problemes, vus = [], set()
+debut = time.perf_counter()
 proc = serveur()
 
 
@@ -67,10 +69,23 @@ def jouer_session(pg, titre):
 try:
     with sync_playwright() as p:
         b = navigateur(p)
-        pg = b.new_page(viewport={"width": args.largeur, "height": 844})
+        pg = b.new_page(viewport={"width": args.largeur, "height": 844},
+                        reduced_motion="no-preference" if args.animations else "reduce")
         erreurs_js = []
         pg.on("pageerror", lambda e: erreurs_js.append(str(e)))
-        pg.on("console", lambda m: m.type == "error" and erreurs_js.append(m.text))
+        def noter_console(m):
+            if m.type != "error":
+                return
+            # Chromium récent : le focus simulé du harnais dans une iframe
+            # sandboxée peut être refusé faute de geste utilisateur. Ce message
+            # de politique navigateur n'est pas une exception JavaScript ;
+            # conserver la trace et toutes les autres erreurs, sans assouplir le bac à sable.
+            if m.text == "Permissions policy violation: focus-without-user-activation is not allowed in this document.":
+                print("⚠ Chromium :", m.text)
+                return
+            erreurs_js.append(m.text)
+
+        pg.on("console", noter_console)
         exemple(pg, args.exemple)
         pg.goto(URL + "?test")
         pg.wait_for_selector(".unit-head")
@@ -83,7 +98,18 @@ try:
         if pg.evaluate("() => Object.values(ST.repliees).length") != 1: problemes.append("accueil : le repli n'est pas sauvegardé")
         pg.wait_for_selector(".aller-courant:not([hidden])", timeout=3000)
         pg.click(".aller-courant")
-        pg.wait_for_timeout(700)
+        if args.animations:
+            pg.wait_for_timeout(700)
+        else:
+            try:
+                pg.wait_for_function("""() => {
+                    const el = document.querySelector('.node-wrap.has-start');
+                    if (!el || el.closest('.unit.repliee')) return false;
+                    const r = el.getBoundingClientRect();
+                    return r.top >= 0 && r.bottom <= innerHeight;
+                }""", timeout=5000)
+            except PlaywrightTimeoutError:
+                pass  # les assertions ci-dessous enregistrent le diagnostic précis
         if pg.query_selector(".unit.repliee .node-wrap.has-start"): problemes.append("« Reprendre » ne déplie pas l'unité en cours")
         if not pg.evaluate("() => { const r = document.querySelector('.node-wrap.has-start').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }"):
             problemes.append("« Reprendre » ne ramène pas à l'étape en cours")
@@ -151,7 +177,7 @@ try:
         # 4. les autres vues
         for vue in ["theorie"] + (["console"] if demo else []) + ["profil", "defi"]:
             pg.click(f'.tab[data-go="{vue}"]')
-            pg.wait_for_timeout(150)
+            if args.animations: pg.wait_for_timeout(150)
             if args.captures:
                 pg.screenshot(path=str(CAP / f"vue-{vue}.png"), full_page=True)
         pg.click('.tab[data-go="theorie"]')
@@ -188,6 +214,7 @@ finally:
     if proc:
         proc.terminate()
 
+print(f"Durée : {time.perf_counter() - debut:.2f} s")
 for x in problemes:
     print("✖", x)
 if problemes:
