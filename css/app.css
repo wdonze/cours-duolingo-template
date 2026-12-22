@@ -203,6 +203,9 @@ main{padding-block:20px 110px}
 .node svg{width:38px;height:38px}
 .node:active:not(:disabled){transform:translateY(6px);box-shadow:0 1px 0 var(--d)}
 .node.done{--c:var(--gold);--d:var(--gold-deep);color:#3a2a00}
+/* étape faite : les détails sombres des icônes (manette, couronne…) deviennent des découpes, sinon ils disparaissent dans le brun */
+.node.done svg [stroke^="rgba(0,0,0"]{stroke:var(--c)}
+.node.done svg circle[fill^="rgba(0,0,0"]{fill:var(--c)}
 .node.locked{--c:var(--locked);--d:var(--locked-deep);color:var(--muted);cursor:not-allowed}
 .node.quiz,.node.boss{width:88px;height:80px}
 .node.quiz.current,.node.quiz.done{border-radius:28px}
@@ -362,6 +365,8 @@ p.ref-num{float:none;text-align:right;margin:12px 0 0}
 .choice[aria-pressed="true"] .k{border-color:var(--prim);color:var(--prim-ink)}
 .choice.ok{border-color:var(--ok);background:var(--ok-soft);color:var(--ok-ink)}
 .choice.ko{border-color:var(--ko);background:var(--ko-soft);color:var(--ko-ink)}
+.choice.ok .k{border-color:var(--ok);color:var(--ok-ink)}
+.choice.ko .k{border-color:var(--ko);color:var(--ko-ink)}
 .choice:disabled{cursor:default}
 .choice.c{font-family:var(--f-code);font-size:15px;font-weight:600;white-space:pre-wrap}
 .choices.grille{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
